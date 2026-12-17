@@ -1,11 +1,19 @@
 {
-  "name": "pi-readable-footer",
+  "name": "pi-opencode-tui",
   "version": "0.1.0",
-  "description": "An OpenCode-like prompt box with a clickable model and thinking level, and a one-line footer: context up to compaction, cache and spend.",
+  "description": "OpenCode V2's look for Pi: a prompt box with a clickable model and thinking level, a one-line footer, grouped codemode calls and folding notifications.",
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "tui",
+    "opencode"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uael/pi-opencode-tui.git"
+  },
   "type": "module",
   "pi": {
     "extensions": [
@@ -16,5 +24,6 @@
     "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
-  }
+  },
+  "author": "Abel Lucas"
 }
