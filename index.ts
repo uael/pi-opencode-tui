@@ -1,6 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { basename } from 'node:path'
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui'
+import { installGroups } from './groups.ts'
+import { installNotices } from './notices.ts'
 import { installPrompt } from './prompt.ts'
 
 const count = (n: number) =>
@@ -14,13 +16,13 @@ const home = (path: string) => {
 const flat = (text: string) => text.replace(/[\r\n\t]/g, ' ').replace(/ +/g, ' ').trim()
 
 export default function (pi: ExtensionAPI) {
-  let uninstall: (() => void) | undefined
+  let uninstall: (() => void)[] = []
   pi.on('session_start', (_, ctx) => {
     if (!ctx.hasUI) return
     install(ctx)
-    uninstall = installPrompt(pi, ctx)
+    uninstall = [installPrompt(pi, ctx), installNotices(), installGroups(ctx)]
   })
-  pi.on('session_shutdown', () => uninstall?.())
+  pi.on('session_shutdown', () => uninstall.forEach((undo) => undo()))
 
   // The tokens at which Pi compacts this model's context: the point that the gauge measures against.
   function compactsAt(ctx: ExtensionContext, window: number) {

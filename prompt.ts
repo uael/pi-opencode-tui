@@ -90,8 +90,9 @@ class PromptBox extends CustomEditor {
     this.textRows = end - 1
     const fill = theme.getBgAnsi('userMessageBg')
     // The cursor resets every attribute, the fill included.
+    // A half block on the fill: flush with the edge, and no gap before the box.
     const row = (text: string) =>
-      this.borderColor('┃') + theme.bg('userMessageBg', `  ${fit(text.replaceAll('\x1b[0m', `\x1b[0m${fill}`), inner)}  `)
+      theme.bg('userMessageBg', `${this.borderColor('▌')}  ${fit(text.replaceAll('\x1b[0m', `\x1b[0m${fill}`), inner)}  `)
 
     const separator = theme.fg('dim', ' · ')
     let column = 3
@@ -121,7 +122,7 @@ class PromptBox extends CustomEditor {
       ...gap,
       row(metaLine),
       // Half a row of the fill under the box.
-      ...(short ? [] : [this.borderColor('╹') + fill.replace('[48;', '[38;') + '▀'.repeat(Math.max(0, width - 1)) + '\x1b[39m']),
+      ...(short ? [] : [this.borderColor('▘') + fill.replace('[48;', '[38;') + '▀'.repeat(Math.max(0, width - 1)) + '\x1b[39m']),
     ]
   }
 
@@ -232,7 +233,11 @@ export function installPrompt(pi: ExtensionAPI, ctx: ExtensionContext) {
   proto.render = function (width: number) {
     const lines = render.call(this, width - 1)
     let done = barred.get(lines)
-    if (!done) barred.set(lines, (done = lines.map((line) => ctx.ui.theme.fg('borderAccent', '┃') + line)))
+    if (!done) {
+      const bar = ctx.ui.theme.bg('userMessageBg', ctx.ui.theme.fg('borderAccent', '▌'))
+      // The bar goes after the prompt marks of OSC 133: a terminal starts a new line at a mark that is not at column 0.
+      barred.set(lines, (done = lines.map((line) => line.replace(/^(?:\x1b\]133;[A-Z]\x07)*/, (marks) => marks + bar))))
+    }
     return done
   }
   return () => {
