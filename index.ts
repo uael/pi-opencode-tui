@@ -3,6 +3,7 @@ import { basename } from 'node:path'
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui'
 import { installGroups } from './groups.ts'
 import { installNotices } from './notices.ts'
+import { installWidgets } from './widgets.ts'
 import { installPrompt } from './prompt.ts'
 
 const count = (n: number) =>
@@ -20,7 +21,7 @@ export default function (pi: ExtensionAPI) {
   pi.on('session_start', (_, ctx) => {
     if (!ctx.hasUI) return
     install(ctx)
-    uninstall = [installPrompt(pi, ctx), installNotices(), installGroups(ctx)]
+    uninstall = [installPrompt(pi, ctx), installNotices(), installGroups(ctx), installWidgets(ctx)]
   })
   pi.on('session_shutdown', () => uninstall.forEach((undo) => undo()))
 
@@ -103,13 +104,17 @@ export default function (pi: ExtensionAPI) {
           const brief = [...statuses, gauge].join(dot)
           const folder = home(ctx.sessionManager.getCwd())
           const short = place(`…/${basename(folder)}`)
-          const gap = (left: string, right: string) => width - visibleWidth(left) - visibleWidth(right)
+          const inner = width - 2
+          const gap = (left: string, right: string) => inner - visibleWidth(left) - visibleWidth(right)
           const [left, right] = [
             [place(folder), all],
             [short, all],
             [short, brief],
           ].find(([l, r]) => gap(l!, r!) >= 2) ?? ['', brief]
-          return [truncateToWidth(left + ' '.repeat(Math.max(0, gap(left!, right!))) + right, width, theme.fg('dim', '…'))]
+          // A column of margin on each side, as the prompt box has.
+          return [
+            ` ${truncateToWidth(left + ' '.repeat(Math.max(0, gap(left!, right!))) + right, inner, theme.fg('dim', '…'))} `,
+          ]
         },
       }
     })

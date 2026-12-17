@@ -124,7 +124,8 @@ class PromptBox extends CustomEditor {
       ...lines.slice(this.skipped, end).map(row),
       ...gap,
       row(metaLine),
-      ...(short ? [] : [row('')]),
+      // A padding row closes the box, and a blank one parts it from the footer.
+      ...(short ? [] : [row(''), '']),
     ]
   }
 
