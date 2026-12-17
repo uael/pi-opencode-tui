@@ -1,24 +1,10 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
+import { basename } from 'node:path'
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui'
-
-const THINKING = {
-  off: 'thinkingOff',
-  minimal: 'thinkingMinimal',
-  low: 'thinkingLow',
-  medium: 'thinkingMedium',
-  high: 'thinkingHigh',
-  xhigh: 'thinkingXhigh',
-  max: 'thinkingMax',
-} as const
+import { installPrompt } from './prompt.ts'
 
 const count = (n: number) =>
   n < 1000 ? String(n) : n < 1_000_000 ? `${Math.round(n / 1000)}k` : `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)}M`
-
-// A Claude id reads as its family and version, such as "claude-opus-5-5" as "Opus 5.5"; any other id stays whole.
-const modelName = (id: string) => {
-  const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(id)
-  return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : id
-}
 
 const home = (path: string) => {
   const h = process.env.HOME
@@ -28,9 +14,13 @@ const home = (path: string) => {
 const flat = (text: string) => text.replace(/[\r\n\t]/g, ' ').replace(/ +/g, ' ').trim()
 
 export default function (pi: ExtensionAPI) {
+  let uninstall: (() => void) | undefined
   pi.on('session_start', (_, ctx) => {
-    if (ctx.hasUI) install(ctx)
+    if (!ctx.hasUI) return
+    install(ctx)
+    uninstall = installPrompt(pi, ctx)
   })
+  pi.on('session_shutdown', () => uninstall?.())
 
   // The tokens at which Pi compacts this model's context: the point that the gauge measures against.
   function compactsAt(ctx: ExtensionContext, window: number) {
@@ -69,38 +59,20 @@ export default function (pi: ExtensionAPI) {
         }
       }
 
-      // Left and right parts on one row: the right one gives way first, then the left one is cut.
-      const row = (left: string, right: string, width: number) => {
-        const room = width - visibleWidth(left) - 2
-        if (right && room >= 8) {
-          const r = truncateToWidth(right, room, theme.fg('dim', '…'))
-          return left + ' '.repeat(width - visibleWidth(left) - visibleWidth(r)) + r
-        }
-        return truncateToWidth(left, width, theme.fg('dim', '…'))
-      }
-
       return {
         dispose: unsubscribe,
         invalidate() {},
         render(width: number) {
           totals()
-          const model = ctx.model
-          const level = pi.getThinkingLevel()
-
           const branch = footerData.getGitBranch()
           const name = ctx.sessionManager.getSessionName()
-          const place =
-            theme.fg('text', home(ctx.sessionManager.getCwd())) +
+          const place = (folder: string) =>
+            theme.fg('text', folder) +
             (branch ? theme.fg('dim', ' on ') + theme.fg('accent', branch) : '') +
             (name ? dot + theme.bold(theme.fg('text', name)) : '')
-          const badges = model
-            ? theme.fg('dim', `${model.provider} `) +
-              theme.bg('selectedBg', theme.bold(theme.fg('accent', ` ${modelName(model.id)} `))) +
-              (model.reasoning ? theme.bg('toolPendingBg', theme.fg(THINKING[level] ?? 'muted', ` ${level} `)) : '')
-            : theme.fg('warning', 'no model')
 
           const usage = ctx.getContextUsage()
-          const window = usage?.contextWindow ?? model?.contextWindow ?? 0
+          const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0
           const limit = compactsAt(ctx, window)
           const used = usage?.tokens ?? null
           const share = used === null || limit <= 0 ? 0 : used / limit
@@ -112,9 +84,9 @@ export default function (pi: ExtensionAPI) {
             theme.fg('borderMuted', '━'.repeat(cells - full)) +
             ' ' +
             theme.fg(tone, used === null ? '?' : count(used)) +
-            theme.fg('dim', ` / ${count(limit)}${limit < window ? ' until compaction' : ''}`)
+            theme.fg('dim', ` / ${count(limit)}`)
           const stats = [
-            gauge,
+            gauge + (limit < window ? theme.fg('dim', ' until compaction') : ''),
             hit === undefined ? '' : theme.fg('dim', 'cache ') + theme.fg(hit >= 90 ? 'success' : 'warning', `${hit.toFixed(1)}%`),
             cost ? theme.fg('dim', 'spent ') + theme.fg('text', `$${cost.toFixed(2)}`) : '',
           ].filter(Boolean)
@@ -123,7 +95,19 @@ export default function (pi: ExtensionAPI) {
             .map(([, text]) => flat(text))
             .filter(Boolean)
 
-          return [row(place, badges, width), row(stats.join(dot), statuses.join(dot), width)]
+          // One row: where the session stands on the left, what it has used on the right. A narrow terminal keeps only
+          // the folder's name, then only the gauge.
+          const all = [...statuses, ...stats].join(dot)
+          const brief = [...statuses, gauge].join(dot)
+          const folder = home(ctx.sessionManager.getCwd())
+          const short = place(`…/${basename(folder)}`)
+          const gap = (left: string, right: string) => width - visibleWidth(left) - visibleWidth(right)
+          const [left, right] = [
+            [place(folder), all],
+            [short, all],
+            [short, brief],
+          ].find(([l, r]) => gap(l!, r!) >= 2) ?? ['', brief]
+          return [truncateToWidth(left + ' '.repeat(Math.max(0, gap(left!, right!))) + right, width, theme.fg('dim', '…'))]
         },
       }
     })

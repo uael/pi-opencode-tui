@@ -1,7 +1,7 @@
 {
   "name": "pi-readable-footer",
   "version": "0.1.0",
-  "description": "A two-line Pi footer that reads at a glance: model and thinking badges, the context up to compaction, cache and spend.",
+  "description": "An OpenCode-like prompt box with a clickable model and thinking level, and a one-line footer: context up to compaction, cache and spend.",
   "keywords": [
     "pi-package"
   ],
@@ -13,6 +13,7 @@
     ]
   },
   "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
   }
