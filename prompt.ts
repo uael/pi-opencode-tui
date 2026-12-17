@@ -36,6 +36,10 @@ const modelName = (id: string) => {
   return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : id
 }
 
+// The bar: an eighth of a cell on each side of the fill's edge, so that it touches the fill. The first and last columns
+// stay off the fill, since a terminal paints its margin as the cells at its edge.
+const bar = (color: (text: string) => string, fill: string) => color('▕') + fill + color('▏')
+
 const fit = (line: string, width: number) => {
   const cut = truncateToWidth(line, width)
   return cut + ' '.repeat(width - visibleWidth(cut))
@@ -83,16 +87,15 @@ class PromptBox extends CustomEditor {
 
   override render(width: number) {
     const theme = this.ctx.ui.theme
-    // The bar, then two columns of margin on each side of the text.
-    const inner = Math.max(1, width - 5)
+    // The bar, a column of margin before the text and two after it, and a column outside the fill.
+    const inner = Math.max(1, width - 6)
     const lines = super.render(inner)
     const end = lines.indexOf(BOTTOM)
     this.textRows = end - 1
     const fill = theme.getBgAnsi('userMessageBg')
     // The cursor resets every attribute, the fill included.
-    // A half block on the fill: flush with the edge, and no gap before the box.
     const row = (text: string) =>
-      theme.bg('userMessageBg', `${this.borderColor('▌')}  ${fit(text.replaceAll('\x1b[0m', `\x1b[0m${fill}`), inner)}  `)
+      bar(this.borderColor, fill) + theme.bg('userMessageBg', ` ${fit(text.replaceAll('\x1b[0m', `\x1b[0m${fill}`), inner)}  `) + ' '
 
     const separator = theme.fg('dim', ' · ')
     let column = 3
@@ -121,14 +124,13 @@ class PromptBox extends CustomEditor {
       ...lines.slice(this.skipped, end).map(row),
       ...gap,
       row(metaLine),
-      // Half a row of the fill under the box.
-      ...(short ? [] : [this.borderColor('▘') + fill.replace('[48;', '[38;') + '▀'.repeat(Math.max(0, width - 1)) + '\x1b[39m']),
+      ...(short ? [] : [row('')]),
     ]
   }
 
   override handleMouse(event: TuiMouseEvent) {
     // The editor counts from the text's first column, its top row first and its completions after its bottom one.
-    const forward = (y: number) => super.handleMouse({ ...event, x: event.x - 3, y, width: event.width - 5 })
+    const forward = (y: number) => super.handleMouse({ ...event, x: event.x - 3, y, width: event.width - 6 })
     const y = event.y - this.listRows
     if (y < 0) return forward(this.textRows + 2 + event.y)
     if (y === this.metaRow) {
@@ -231,12 +233,19 @@ export function installPrompt(pi: ExtensionAPI, ctx: ExtensionContext) {
   const render = proto.render
   const barred = new WeakMap<readonly string[], string[]>()
   proto.render = function (width: number) {
-    const lines = render.call(this, width - 1)
+    const lines = render.call(this, width - 3)
     let done = barred.get(lines)
     if (!done) {
-      const bar = ctx.ui.theme.bg('userMessageBg', ctx.ui.theme.fg('borderAccent', '▌'))
+      const theme = ctx.ui.theme
+      const prefix = bar((text) => theme.fg('borderAccent', text), theme.getBgAnsi('userMessageBg'))
       // The bar goes after the prompt marks of OSC 133: a terminal starts a new line at a mark that is not at column 0.
-      barred.set(lines, (done = lines.map((line) => line.replace(/^(?:\x1b\]133;[A-Z]\x07)*/, (marks) => marks + bar))))
+      // Only the rows that carry the fill get it: Pi's blank row above the message has none.
+      barred.set(
+        lines,
+        (done = lines.map((line) =>
+          line.includes('\x1b[48;') ? `${line.replace(/^(?:\x1b\]133;[A-Z]\x07)*/, (marks) => marks + prefix)}\x1b[49m ` : line,
+        )),
+      )
     }
     return done
   }

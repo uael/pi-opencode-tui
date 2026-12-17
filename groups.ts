@@ -14,6 +14,8 @@ type Row = {
   group?: Row[]
   open?: boolean
   headRows?: number
+  began?: number
+  done?: number
   setExpanded: (expanded: boolean) => void
   render: (width: number) => readonly string[]
   handleMouse: (event: TuiMouseEvent) => { handled: boolean } | undefined
@@ -61,27 +63,31 @@ export function installGroups(ctx: ExtensionContext) {
     return renderAll.call(this, width)
   }
 
-  function summary(group: Row[]) {
+  // The title shows the call that is last or running and the figures count every call: new calls change this text and add to it.
+  function titleRows(group: Row[]) {
     const theme = ctx.ui.theme
-    const counts = new Map<string, number>()
-    let failed = 0
+    let calls = 0, failed = 0, running = 0, took = 0
+    let latest: Call | undefined
     for (const one of group) {
-      const calls = one.result?.details?.calls ?? []
-      for (const name of calls.length ? calls.map((call) => word(call.name)) : ['script'])
-        counts.set(name, (counts.get(name) ?? 0) + 1)
-      const errors = calls.filter((call) => call.status === 'error').length
-      failed += errors || (one.result?.isError ? 1 : 0)
+      const list = one.result?.details?.calls ?? []
+      calls += list.length || 1
+      failed += list.filter((call) => call.status === 'error').length || (one.result?.isError ? 1 : 0)
+      running += one.isPartial || !one.result ? 1 : 0
+      latest = list.at(-1) ?? latest
+      if (one.result && !one.isPartial) one.done ??= Date.now()
+      took += ((one.done ?? Date.now()) - (one.began ??= Date.now())) / 1000
     }
-    const last = group.at(-1)!
-    const running = last.isPartial || !last.result
-    const current = running ? last.result?.details?.calls?.findLast((call) => call.status === 'running') : undefined
-    const done = [...counts].map(([name, count]) => `${count} ${name}${count > 1 ? 's' : ''}`).join(', ')
-    return (
-      theme.fg(failed ? 'error' : running ? 'accent' : 'success', '● ') +
-      theme.fg('text', done) +
-      (failed ? theme.fg('error', ` · ${failed} failed`) : '') +
-      (running ? theme.fg('dim', ` · running${current ? ` ${current.name} ${subject(current)}` : ''}`) : '')
-    )
+    const color = failed ? 'error' : running ? 'warning' : 'accent'
+    const title = latest ? `${latest.name} ${subject(latest)}` : 'script'
+    const stats = [`${calls} tool call${calls === 1 ? '' : 's'}`, `${calls - failed - running} ok`]
+    if (running) stats.push(theme.fg('warning', `${running} running`))
+    if (failed) stats.push(theme.fg('error', `${failed} error`))
+    stats.push(running ? `running ${took.toFixed(0)}s` : `took ${took.toFixed(1)}s`)
+    return [
+      '',
+      ` ${theme.fg(color, '● ')}${theme.bold('Code Mode')} ${theme.fg('accent', title)}`,
+      `   ${theme.fg('dim', stats.join(' · '))}`,
+    ]
   }
 
   function callLines(one: Row) {
@@ -102,7 +108,7 @@ export function installGroups(ctx: ExtensionContext) {
     const first = this.first
     if (!first) return render.call(this, width)
     const cut = (line: string) => truncateToWidth(line, width, ctx.ui.theme.fg('dim', '…'))
-    const head = first === this ? ['', cut(` ${summary(this.group!)}`)] : []
+    const head = first === this ? titleRows(this.group!).map(cut) : []
     this.headRows = head.length
     // A row opened by a click or by Ctrl+O shows Pi's whole view of it: the script, its calls and its output.
     if (this.expanded) return [...head, ...render.call(this, width)]
