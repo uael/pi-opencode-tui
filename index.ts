@@ -83,18 +83,21 @@ export default function (pi: ExtensionAPI) {
           const cells = 12
           const full = Math.min(cells, Math.round(share * cells))
           const gauge =
+            theme.fg('dim', 'context ') +
             theme.fg(tone, '━'.repeat(full)) +
             theme.fg('borderMuted', '━'.repeat(cells - full)) +
             ' ' +
-            theme.fg(tone, used === null ? '?' : count(used)) +
-            theme.fg('dim', ` / ${count(limit)}`)
+            theme.fg(tone, used === null ? '?' : `${Math.round(share * 100)}%`) +
+            theme.fg('dim', ` (out of ${count(limit)})`)
           const stats = [
-            gauge + (limit < window ? theme.fg('dim', ' until compaction') : ''),
+            gauge,
             hit === undefined ? '' : theme.fg('dim', 'cache ') + theme.fg(hit >= 90 ? 'success' : 'warning', `${hit.toFixed(1)}%`),
             cost ? theme.fg('dim', 'spent ') + theme.fg('text', `$${cost.toFixed(2)}`) : '',
           ].filter(Boolean)
+          // A status keyed by the provider of the model, such as its limits, comes first.
+          const provider = ctx.model?.provider
           const statuses = [...footerData.getExtensionStatuses().entries()]
-            .sort(([a], [b]) => a.localeCompare(b))
+            .sort(([a], [b]) => Number(b === provider) - Number(a === provider) || a.localeCompare(b))
             .map(([, text]) => flat(text))
             .filter(Boolean)
 
